@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import logging
 from dataclasses import dataclass
+from pathlib import Path
 
 import voluptuous as vol
 
@@ -13,8 +15,11 @@ from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.dispatcher import async_dispatcher_send
+from homeassistant.helpers.typing import ConfigType
+from homeassistant.loader import async_get_integration
 
 from .const import (
+    CARD_URL,
     CONF_BITMAP_SIZE,
     CONF_LOCATIONS,
     DEFAULT_BITMAP_SIZE,
@@ -29,6 +34,30 @@ PLATFORMS = [Platform.IMAGE, Platform.BUTTON]
 
 SERVICE_PRESS = "press"
 ATTR_LOCATION = "location"
+ATTR_HOST = "host"
+
+CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
+_LOGGER = logging.getLogger(__name__)
+
+
+async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
+    """Sert la carte Lovelace companion-page-card et la charge dans le frontend."""
+    _register_services(hass)
+    if "http" not in hass.config.components or hass.http is None:
+        return True
+    try:
+        from homeassistant.components.frontend import add_extra_js_url
+        from homeassistant.components.http import StaticPathConfig
+
+        version = (await async_get_integration(hass, DOMAIN)).version
+        await hass.http.async_register_static_paths(
+            [StaticPathConfig(CARD_URL, str(Path(__file__).parent / "www" / "companion-page-card.js"), False)]
+        )
+        if "frontend" in hass.config.components:
+            add_extra_js_url(hass, f"{CARD_URL}?v={version}")
+    except Exception:  # noqa: BLE001 - la carte est un bonus, l'intégration marche sans
+        _LOGGER.exception("Impossible d'enregistrer la carte companion-page-card")
+    return True
 
 
 @dataclass
@@ -85,7 +114,6 @@ async def async_setup_entry(hass: HomeAssistant, entry: SatelliteConfigEntry) ->
 
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     entry.async_on_unload(entry.add_update_listener(_async_reload))
-    _register_services(hass)
     return True
 
 
@@ -107,8 +135,11 @@ def _register_services(hass: HomeAssistant) -> None:
     async def handle_press(call: ServiceCall) -> None:
         """Presse un emplacement suivi, sans passer par une entité."""
         location = call.data[ATTR_LOCATION].strip()
+        host = call.data.get(ATTR_HOST)
         for entry in hass.config_entries.async_loaded_entries(DOMAIN):
             client = entry.runtime_data.client
+            if host and client.host != host:
+                continue
             if location in client.states:
                 if not client.connected:
                     raise HomeAssistantError("Companion n'est pas connecté")
@@ -120,5 +151,7 @@ def _register_services(hass: HomeAssistant) -> None:
         DOMAIN,
         SERVICE_PRESS,
         handle_press,
-        schema=vol.Schema({vol.Required(ATTR_LOCATION): cv.string}),
+        schema=vol.Schema(
+            {vol.Required(ATTR_LOCATION): cv.string, vol.Optional(ATTR_HOST): cv.string}
+        ),
     )

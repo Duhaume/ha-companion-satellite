@@ -22,62 +22,62 @@ Cette intégration est séparée de l'intégration `companion` (HTTP), qui ne fa
 | Hôte | IP ou nom de la machine Companion |
 | Port | 16622 par défaut |
 | Taille des images | Taille du rendu en px (144 par défaut, pour un affichage net sur tablette) |
-| Touches | Une ligne par touche : `page/ligne/colonne` avec un libellé optionnel |
+| Touches | Une entrée par ligne (voir ci-dessous) |
 
 ```
-56/0/1: Lumière salle
-56/0/2: Rideau
-56/1/0: Vidéo
-# les lignes qui commencent par # sont ignorées
+# pages entières
+56            # page 56, grille Companion standard 4 lignes × 8 colonnes
+57: 3x5       # page 57 en 3 lignes × 5 colonnes (Stream Deck MK.2)
+# touches seules, avec libellé optionnel
+60/0/1: Lumière salle
 ```
 
-Les touches et la taille se modifient ensuite dans **Configurer** sur l'intégration, sans la supprimer.
+Une touche listée seule garde son libellé, même si sa page entière est aussi listée. Les touches et la taille se modifient ensuite dans **Configurer** sur l'intégration, sans la supprimer.
 
 ## Entités créées (par touche)
 
-- `image.…` : rendu de la touche, mis à jour en push à chaque changement (feedbacks, variables, texte). Attributs : `location`, `text`, `color`, `text_color`, `pressed`.
+- `image.…` : rendu de la touche, mis à jour en push à chaque changement (feedbacks, variables, texte). Attributs : `location`, `page`, `row`, `column`, `companion_host`, `text`, `color`, `text_color`, `pressed`.
 - `button.…` : appui court (down puis up, comme une touche physique).
 
-Service : `companion_satellite.press` avec `location: "56/0/1"`.
+Service : `companion_satellite.press` avec `location: "56/0/1"` (et `host` facultatif si plusieurs serveurs Companion).
 
-## Dashboard façon Stream Deck
+## Dashboard : une page entière avec `companion-page-card`
 
-Grille native, sans carte custom :
+L'intégration fournit une carte Lovelace et la charge automatiquement, sans ressource à ajouter. La carte reproduit la page à l'identique : chaque touche est à sa position, les cases vides sont noires, et une touche s'enfonce quand on appuie dessus.
 
 ```yaml
-type: grid
-columns: 8          # 5 = Stream Deck MK.2, 8 = XL
-square: true
-cards:
-  - type: picture-entity
-    entity: image.companion_satellite_10_0_0_5_lumiere_salle
-    show_name: false
-    show_state: false
-    tap_action:
-      action: perform-action
-      perform_action: button.press
-      target:
-        entity_id: button.companion_satellite_10_0_0_5_lumiere_salle
-    hold_action:
-      action: none
-  # … une carte par touche
+type: custom:companion-page-card
+page: 56
+title: Régie        # facultatif
+# host: 10.0.0.5    # si plusieurs serveurs Companion
+# rows: 4           # facultatif, déduit des touches suivies
+# columns: 8
+# gap: 8            # espace entre touches (px)
+# radius: 12        # arrondi des touches (px)
 ```
 
-Optionnel avec card-mod, pour le look « touche » (coins arrondis, cadre noir) :
+Pour une tablette dédiée, mets la carte seule dans une vue de type **Panneau** : la page occupe alors tout l'écran.
+
+Si la carte n'apparaît pas après une mise à jour, vide le cache du navigateur ou de l'app (l'URL de la carte change à chaque version).
+
+### Touches individuelles
+
+Pour mélanger des touches avec d'autres cartes HA, la carte native `picture-entity` suffit :
 
 ```yaml
-    card_mod:
-      style: |
-        ha-card {
-          border-radius: 14px;
-          overflow: hidden;
-          background: #000;
-          box-shadow: inset 0 0 0 3px #0a0a0a, 0 2px 6px rgba(0,0,0,.6);
-        }
-        ha-card:active { transform: scale(0.96); }
+type: picture-entity
+entity: image.companion_satellite_10_0_0_5_lumiere_salle
+show_name: false
+show_state: false
+tap_action:
+  action: perform-action
+  perform_action: button.press
+  target:
+    entity_id: button.companion_satellite_10_0_0_5_lumiere_salle
 ```
 
 ## Limites
 
-- Les touches de navigation (`PAGEUP`/`PAGEDOWN`) ne s'appliquent pas aux abonnements : chaque touche reste à son emplacement fixe.
+- Les touches de navigation (`PAGEUP`/`PAGEDOWN`) ne changent pas la page affichée : la carte montre toujours la page configurée. Pour plusieurs pages, mets plusieurs cartes ou plusieurs vues.
+- Une page entière crée 2 entités par touche (64 pour une page 4×8).
 - Un emplacement vide renvoie une touche noire (comportement de Companion).

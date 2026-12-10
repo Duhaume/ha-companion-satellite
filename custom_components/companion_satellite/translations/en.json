@@ -3,7 +3,7 @@
     "step": {
       "user": {
         "title": "Companion Satellite",
-        "description": "Connexion à l'API Satellite de Companion (Companion 4.3 ou plus récent). Une ligne par touche : page/ligne/colonne, avec un libellé optionnel, par ex. 56/0/1: Lumière salle",
+        "description": "Connexion à l'API Satellite de Companion (Companion 4.3 ou plus récent). Une entrée par ligne : « 56 » pour toute la page 56 (4×8), « 56: 3x5 » pour une page en 3 lignes × 5 colonnes, ou « 56/0/1: Lumière salle » pour une touche seule.",
         "data": {
           "host": "Hôte",
           "port": "Port Satellite (TCP)",
@@ -15,7 +15,7 @@
     "error": {
       "cannot_connect": "Impossible de joindre l'API Satellite de Companion",
       "api_too_old": "API Satellite trop ancienne : Companion 4.3 ou plus récent est requis (abonnements)",
-      "invalid_location": "Format invalide : une ligne par touche, page/ligne/colonne[: libellé]",
+      "invalid_location": "Format invalide : « 56 », « 56: 3x5 » ou « 56/0/1: Libellé », une entrée par ligne (256 touches max par page)",
       "no_locations": "Ajoute au moins une touche"
     },
     "abort": {
@@ -29,11 +29,12 @@
         "data": {
           "bitmap_size": "Taille des images",
           "locations": "Touches"
-        }
+        },
+        "description": "« 56 » = page entière (4×8), « 56: 3x5 » = page en 3×5, « 56/0/1: Libellé » = une touche."
       }
     },
     "error": {
-      "invalid_location": "Format invalide : une ligne par touche, page/ligne/colonne[: libellé]",
+      "invalid_location": "Format invalide : « 56 », « 56: 3x5 » ou « 56/0/1: Libellé », une entrée par ligne (256 touches max par page)",
       "no_locations": "Ajoute au moins une touche"
     }
   },
@@ -42,7 +43,14 @@
       "name": "Presser une touche",
       "description": "Presse une touche suivie par son emplacement Companion.",
       "fields": {
-        "location": { "name": "Emplacement", "description": "page/ligne/colonne, par ex. 56/0/1" }
+        "location": {
+          "name": "Emplacement",
+          "description": "page/ligne/colonne, par ex. 56/0/1"
+        },
+        "host": {
+          "name": "Hôte",
+          "description": "Serveur Companion, si plusieurs sont configurés"
+        }
       }
     }
   }

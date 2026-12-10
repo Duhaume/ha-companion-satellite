@@ -5,3 +5,8 @@ press:
       example: "56/0/1"
       selector:
         text:
+    host:
+      required: false
+      example: "10.0.0.5"
+      selector:
+        text:

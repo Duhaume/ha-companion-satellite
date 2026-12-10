@@ -29,8 +29,13 @@ class CompanionKeyEntity(Entity):
     @property
     def extra_state_attributes(self) -> dict:
         st = self._sat.states[self._location]
+        page, row, column = (int(p) for p in self._location.split("/"))
         return {
             "location": self._location,
+            "page": page,
+            "row": row,
+            "column": column,
+            "companion_host": self._sat.host,
             "text": st.text,
             "color": st.color,
             "text_color": st.text_color,
