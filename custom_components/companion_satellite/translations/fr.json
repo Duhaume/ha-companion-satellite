@@ -1,0 +1,49 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Companion Satellite",
+        "description": "Connexion à l'API Satellite de Companion (Companion 4.3 ou plus récent). Une ligne par touche : page/ligne/colonne, avec un libellé optionnel, par ex. 56/0/1: Lumière salle",
+        "data": {
+          "host": "Hôte",
+          "port": "Port Satellite (TCP)",
+          "bitmap_size": "Taille des images",
+          "locations": "Touches"
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "Impossible de joindre l'API Satellite de Companion",
+      "api_too_old": "API Satellite trop ancienne : Companion 4.3 ou plus récent est requis (abonnements)",
+      "invalid_location": "Format invalide : une ligne par touche, page/ligne/colonne[: libellé]",
+      "no_locations": "Ajoute au moins une touche"
+    },
+    "abort": {
+      "already_configured": "Ce serveur Companion est déjà configuré"
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Touches suivies",
+        "data": {
+          "bitmap_size": "Taille des images",
+          "locations": "Touches"
+        }
+      }
+    },
+    "error": {
+      "invalid_location": "Format invalide : une ligne par touche, page/ligne/colonne[: libellé]",
+      "no_locations": "Ajoute au moins une touche"
+    }
+  },
+  "services": {
+    "press": {
+      "name": "Presser une touche",
+      "description": "Presse une touche suivie par son emplacement Companion.",
+      "fields": {
+        "location": { "name": "Emplacement", "description": "page/ligne/colonne, par ex. 56/0/1" }
+      }
+    }
+  }
+}

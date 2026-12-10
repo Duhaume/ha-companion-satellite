@@ -1,0 +1,12 @@
+{
+  "domain": "companion_satellite",
+  "name": "Companion Satellite",
+  "codeowners": ["@Duhaume"],
+  "config_flow": true,
+  "dependencies": ["image"],
+  "documentation": "https://github.com/Duhaume/ha-companion-satellite",
+  "iot_class": "local_push",
+  "issue_tracker": "https://github.com/Duhaume/ha-companion-satellite/issues",
+  "requirements": ["Pillow"],
+  "version": "0.1.0"
+}

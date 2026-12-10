@@ -1,0 +1,7 @@
+press:
+  fields:
+    location:
+      required: true
+      example: "56/0/1"
+      selector:
+        text:
