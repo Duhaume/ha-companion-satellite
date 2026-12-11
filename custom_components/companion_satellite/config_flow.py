@@ -1,7 +1,8 @@
-"""Configuration via l'UI : hôte, port, taille des bitmaps et liste des touches."""
+"""Configuration via l'UI : serveur Companion et taille de la surface virtuelle."""
 
 from __future__ import annotations
 
+import uuid
 from typing import Any
 
 import voluptuous as vol
@@ -13,75 +14,89 @@ from homeassistant.helpers.selector import (
     NumberSelector,
     NumberSelectorConfig,
     NumberSelectorMode,
-    TextSelector,
-    TextSelectorConfig,
 )
 
 from .const import (
     CONF_BITMAP_SIZE,
-    CONF_LOCATIONS,
+    CONF_COLUMNS,
+    CONF_DEVICE_ID,
+    CONF_NAME,
+    CONF_ROWS,
     DEFAULT_BITMAP_SIZE,
+    DEFAULT_COLUMNS,
+    DEFAULT_NAME,
     DEFAULT_PORT,
+    DEFAULT_ROWS,
     DOMAIN,
-    parse_locations,
+    LEGACY_MAX_COLUMNS,
+    LEGACY_MAX_KEYS,
+    MAX_KEYS,
 )
-from .satellite import MIN_API, parse_version, probe
-
-LOCATIONS_SELECTOR = TextSelector(TextSelectorConfig(multiline=True))
-SIZE_SELECTOR = NumberSelector(
-    NumberSelectorConfig(min=72, max=400, step=8, mode=NumberSelectorMode.BOX, unit_of_measurement="px")
-)
+from .satellite import parse_version, probe
 
 
-def _validate_locations(text: str, errors: dict[str, str]) -> None:
-    try:
-        if not parse_locations(text):
-            errors[CONF_LOCATIONS] = "no_locations"
-    except ValueError:
-        errors[CONF_LOCATIONS] = "invalid_location"
+def _num(min_: int, max_: int, step: int = 1, unit: str | None = None) -> NumberSelector:
+    cfg = NumberSelectorConfig(min=min_, max=max_, step=step, mode=NumberSelectorMode.BOX)
+    if unit:
+        cfg["unit_of_measurement"] = unit
+    return NumberSelector(cfg)
+
+
+def _surface_schema(d: dict[str, Any]) -> dict:
+    return {
+        vol.Required(CONF_NAME, default=d.get(CONF_NAME, DEFAULT_NAME)): str,
+        vol.Required(CONF_ROWS, default=d.get(CONF_ROWS, DEFAULT_ROWS)): _num(1, 16),
+        vol.Required(CONF_COLUMNS, default=d.get(CONF_COLUMNS, DEFAULT_COLUMNS)): _num(1, 16),
+        vol.Required(CONF_BITMAP_SIZE, default=d.get(CONF_BITMAP_SIZE, DEFAULT_BITMAP_SIZE)): _num(72, 400, 8, "px"),
+    }
+
+
+def _check_size(user_input: dict[str, Any], api: tuple[int, ...] | None, errors: dict[str, str]) -> None:
+    rows, cols = int(user_input[CONF_ROWS]), int(user_input[CONF_COLUMNS])
+    if rows * cols > MAX_KEYS:
+        errors["base"] = "too_many_keys"
+    elif api is not None and api < (1, 5, 1) and (rows * cols > LEGACY_MAX_KEYS or cols > LEGACY_MAX_COLUMNS):
+        errors["base"] = "legacy_size"
 
 
 class CompanionSatelliteConfigFlow(ConfigFlow, domain=DOMAIN):
-    VERSION = 1
+    VERSION = 2
 
     async def async_step_user(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         errors: dict[str, str] = {}
         if user_input is not None:
             host = user_input[CONF_HOST].strip()
             port = int(user_input[CONF_PORT])
-            _validate_locations(user_input[CONF_LOCATIONS], errors)
+            api = None
+            try:
+                _, api_raw = await probe(host, port)
+                api = parse_version(api_raw)
+            except (OSError, TimeoutError, ValueError):
+                errors["base"] = "cannot_connect"
             if not errors:
-                try:
-                    version, api = await probe(host, port)
-                except (OSError, TimeoutError, ValueError):
-                    errors["base"] = "cannot_connect"
-                else:
-                    if parse_version(api) < MIN_API:
-                        errors["base"] = "api_too_old"
+                _check_size(user_input, api, errors)
             if not errors:
-                await self.async_set_unique_id(f"{host}:{port}")
-                self._abort_if_unique_id_configured()
+                device_id = "HA" + uuid.uuid4().hex[:10].upper()
+                await self.async_set_unique_id(f"{host}:{port}:{device_id}")
                 return self.async_create_entry(
-                    title=f"Companion Satellite ({host})",
+                    title=user_input[CONF_NAME],
                     data={
                         CONF_HOST: host,
                         CONF_PORT: port,
+                        CONF_DEVICE_ID: device_id,
+                        CONF_NAME: user_input[CONF_NAME],
+                        CONF_ROWS: int(user_input[CONF_ROWS]),
+                        CONF_COLUMNS: int(user_input[CONF_COLUMNS]),
                         CONF_BITMAP_SIZE: int(user_input[CONF_BITMAP_SIZE]),
-                        CONF_LOCATIONS: user_input[CONF_LOCATIONS],
                     },
                 )
 
-        defaults = user_input or {}
+        d = user_input or {}
         schema = vol.Schema(
             {
-                vol.Required(CONF_HOST, default=defaults.get(CONF_HOST, "")): str,
-                vol.Required(CONF_PORT, default=defaults.get(CONF_PORT, DEFAULT_PORT)): int,
-                vol.Required(
-                    CONF_BITMAP_SIZE, default=defaults.get(CONF_BITMAP_SIZE, DEFAULT_BITMAP_SIZE)
-                ): SIZE_SELECTOR,
-                vol.Required(
-                    CONF_LOCATIONS, default=defaults.get(CONF_LOCATIONS, "")
-                ): LOCATIONS_SELECTOR,
+                vol.Required(CONF_HOST, default=d.get(CONF_HOST, "")): str,
+                vol.Required(CONF_PORT, default=d.get(CONF_PORT, DEFAULT_PORT)): int,
+                **_surface_schema(d),
             }
         )
         return self.async_show_form(step_id="user", data_schema=schema, errors=errors)
@@ -96,25 +111,18 @@ class CompanionSatelliteOptionsFlow(OptionsFlow):
     async def async_step_init(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         errors: dict[str, str] = {}
         if user_input is not None:
-            _validate_locations(user_input[CONF_LOCATIONS], errors)
+            _check_size(user_input, None, errors)
             if not errors:
                 return self.async_create_entry(
                     data={
-                        CONF_LOCATIONS: user_input[CONF_LOCATIONS],
+                        CONF_NAME: user_input[CONF_NAME],
+                        CONF_ROWS: int(user_input[CONF_ROWS]),
+                        CONF_COLUMNS: int(user_input[CONF_COLUMNS]),
                         CONF_BITMAP_SIZE: int(user_input[CONF_BITMAP_SIZE]),
                     }
                 )
-
         entry = self.config_entry
-        current = lambda key, default: entry.options.get(key, entry.data.get(key, default))  # noqa: E731
-        schema = vol.Schema(
-            {
-                vol.Required(
-                    CONF_BITMAP_SIZE, default=current(CONF_BITMAP_SIZE, DEFAULT_BITMAP_SIZE)
-                ): SIZE_SELECTOR,
-                vol.Required(
-                    CONF_LOCATIONS, default=current(CONF_LOCATIONS, "")
-                ): LOCATIONS_SELECTOR,
-            }
+        current = {**entry.data, **entry.options, **(user_input or {})}
+        return self.async_show_form(
+            step_id="init", data_schema=vol.Schema(_surface_schema(current)), errors=errors
         )
-        return self.async_show_form(step_id="init", data_schema=schema, errors=errors)

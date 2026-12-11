@@ -3,53 +3,62 @@
     "step": {
       "user": {
         "title": "Companion Satellite",
-        "description": "Connexion à l'API Satellite de Companion (Companion 4.3 ou plus récent). Une entrée par ligne : « 56 » pour toute la page 56 (4×8), « 56: 3x5 » pour une page en 3 lignes × 5 colonnes, ou « 56/0/1: Lumière salle » pour une touche seule.",
+        "description": "Home Assistant s'enregistre dans Companion comme une surface Stream Deck virtuelle. Choisis ensuite sa page dans l'onglet Surfaces de Companion.",
         "data": {
-          "host": "Hôte",
+          "host": "Hôte Companion",
           "port": "Port Satellite (TCP)",
-          "bitmap_size": "Taille des images",
-          "locations": "Touches"
+          "name": "Nom de la surface",
+          "rows": "Lignes",
+          "columns": "Colonnes",
+          "bitmap_size": "Taille des images"
         }
       }
     },
     "error": {
-      "cannot_connect": "Impossible de joindre l'API Satellite de Companion",
-      "api_too_old": "API Satellite trop ancienne : Companion 4.3 ou plus récent est requis (abonnements)",
-      "invalid_location": "Format invalide : « 56 », « 56: 3x5 » ou « 56/0/1: Libellé », une entrée par ligne (256 touches max par page)",
-      "no_locations": "Ajoute au moins une touche"
+      "cannot_connect": "Impossible de joindre l'API Satellite de Companion (port TCP 16622 par défaut)",
+      "too_many_keys": "128 touches maximum",
+      "legacy_size": "Cette version de Companion limite les surfaces à 32 touches et 8 colonnes"
     },
     "abort": {
-      "already_configured": "Ce serveur Companion est déjà configuré"
+      "already_configured": "Cette surface est déjà configurée"
     }
   },
   "options": {
     "step": {
       "init": {
-        "title": "Touches suivies",
+        "title": "Surface",
         "data": {
-          "bitmap_size": "Taille des images",
-          "locations": "Touches"
-        },
-        "description": "« 56 » = page entière (4×8), « 56: 3x5 » = page en 3×5, « 56/0/1: Libellé » = une touche."
+          "name": "Nom de la surface",
+          "rows": "Lignes",
+          "columns": "Colonnes",
+          "bitmap_size": "Taille des images"
+        }
       }
     },
     "error": {
-      "invalid_location": "Format invalide : « 56 », « 56: 3x5 » ou « 56/0/1: Libellé », une entrée par ligne (256 touches max par page)",
-      "no_locations": "Ajoute au moins une touche"
+      "too_many_keys": "128 touches maximum"
     }
   },
   "services": {
     "press": {
-      "name": "Presser une touche",
-      "description": "Presse une touche suivie par son emplacement Companion.",
+      "name": "Appuyer sur une touche",
+      "description": "Appui sur une touche de la surface. Sans « Enfoncée » : appui court.",
       "fields": {
-        "location": {
-          "name": "Emplacement",
-          "description": "page/ligne/colonne, par ex. 56/0/1"
+        "surface": {
+          "name": "Surface",
+          "description": "Nom ou DEVICEID de la surface (facultatif s'il n'y en a qu'une)"
         },
-        "host": {
-          "name": "Hôte",
-          "description": "Serveur Companion, si plusieurs sont configurés"
+        "row": {
+          "name": "Ligne",
+          "description": "Ligne de la touche, à partir de 0"
+        },
+        "column": {
+          "name": "Colonne",
+          "description": "Colonne de la touche, à partir de 0"
+        },
+        "pressed": {
+          "name": "Enfoncée",
+          "description": "true = enfoncer, false = relâcher"
         }
       }
     }

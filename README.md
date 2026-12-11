@@ -1,83 +1,73 @@
 # Companion Satellite pour Home Assistant
 
-Affiche dans Home Assistant le **rendu réel** des touches Bitfocus Companion (images, couleurs, feedbacks) et permet de les presser. Les touches s'affichent comme sur un Stream Deck.
+Home Assistant devient une **surface Stream Deck virtuelle** de Bitfocus Companion, grâce à l'API Satellite. La surface apparaît dans l'onglet **Surfaces** de Companion comme un vrai Stream Deck. Tu choisis sa page dans Companion, et les touches page suivante / page précédente fonctionnent. Le rendu de chaque touche (image, couleurs, feedbacks) s'affiche dans HA.
 
-Cette intégration est séparée de l'intégration `companion` (HTTP), qui ne fait que presser des boutons. Elle s'appuie sur l'**API Satellite de Companion**, en mode *abonnement* (`ADD-SUB` / `SUB-STATE` / `SUB-PRESS`) : chaque touche suivie est un emplacement fixe `page/ligne/colonne`, comme dans l'intégration HTTP. Elle n'ajoute aucune surface dans Companion et ne dépend d'aucune navigation de pages.
+Cette intégration est séparée de l'intégration `companion` (HTTP).
 
 ## Prérequis
 
-- Companion **4.3 ou plus récent** (API Satellite ≥ 1.10). Les images arrivent en PNG à partir de Companion 5.0, en RGB brut avant (converties par l'intégration).
-- Port TCP **16622** joignable depuis Home Assistant (API Satellite, activée par défaut).
+- Bitfocus Companion avec l'API Satellite (port TCP **16622**, activée par défaut). Toutes les versions de l'API sont gérées, mais les versions antérieures à Companion 3.0 limitent la surface à 32 touches et 8 colonnes.
+- Le port 16622 doit être joignable depuis Home Assistant.
 
 ## Installation
 
-1. Copier `custom_components/companion_satellite` dans `config/custom_components/`, ou ajouter le dépôt dans HACS comme dépôt personnalisé.
+1. HACS → dépôt personnalisé `Duhaume/ha-companion-satellite` (type Intégration), ou copier `custom_components/companion_satellite` dans `config/custom_components/`.
 2. Redémarrer Home Assistant.
 3. *Paramètres → Appareils et services → Ajouter une intégration → Companion Satellite*.
+4. Dans Companion, onglet **Surfaces** : la surface (par ex. « Salon ») apparaît. Choisis-y sa page.
 
 ## Configuration
 
 | Champ | Description |
 |---|---|
-| Hôte | IP ou nom de la machine Companion |
+| Hôte | IP de la machine Companion |
 | Port | 16622 par défaut |
-| Taille des images | Taille du rendu en px (144 par défaut, pour un affichage net sur tablette) |
-| Touches | Une entrée par ligne (voir ci-dessous) |
+| Nom de la surface | Nom affiché dans Companion et dans HA |
+| Lignes / Colonnes | Taille du Stream Deck virtuel (4×8 = XL, 3×5 = MK.2) |
+| Taille des images | Résolution du rendu en px (144 par défaut, pour un affichage net sur tablette) |
 
-```
-# pages entières
-56            # page 56, grille Companion standard 4 lignes × 8 colonnes
-57: 3x5       # page 57 en 3 lignes × 5 colonnes (Stream Deck MK.2)
-# touches seules, avec libellé optionnel
-60/0/1: Lumière salle
-```
+Pour avoir plusieurs dashboards sur des pages différentes en même temps, ajoute l'intégration plusieurs fois : une surface par écran.
 
-Une touche listée seule garde son libellé, même si sa page entière est aussi listée. Les touches et la taille se modifient ensuite dans **Configurer** sur l'intégration, sans la supprimer.
+## Dashboard
 
-## Entités créées (par touche)
-
-- `image.…` : rendu de la touche, mis à jour en push à chaque changement (feedbacks, variables, texte). Attributs : `location`, `page`, `row`, `column`, `companion_host`, `text`, `color`, `text_color`, `pressed`.
-- `button.…` : appui court (down puis up, comme une touche physique).
-
-Service : `companion_satellite.press` avec `location: "56/0/1"` (et `host` facultatif si plusieurs serveurs Companion).
-
-## Dashboard : une page entière avec `companion-page-card`
-
-L'intégration fournit une carte Lovelace et la charge automatiquement, sans ressource à ajouter. La carte reproduit la page à l'identique : chaque touche est à sa position, les cases vides sont noires, et une touche s'enfonce quand on appuie dessus.
+L'intégration fournit la carte `companion-page-card` et la charge automatiquement, sans ressource à ajouter :
 
 ```yaml
 type: custom:companion-page-card
-page: 56
-title: Régie        # facultatif
-# host: 10.0.0.5    # si plusieurs serveurs Companion
-# rows: 4           # facultatif, déduit des touches suivies
-# columns: 8
-# gap: 8            # espace entre touches (px)
-# radius: 12        # arrondi des touches (px)
+title: Régie          # facultatif
+# surface: Salon      # si plusieurs surfaces
+# gap: 8              # espace entre touches (px)
+# radius: 12          # arrondi des touches (px)
 ```
 
-Pour une tablette dédiée, mets la carte seule dans une vue de type **Panneau** : la page occupe alors tout l'écran.
+La carte se comporte comme un Stream Deck :
 
-Si la carte n'apparaît pas après une mise à jour, vide le cache du navigateur ou de l'app (l'URL de la carte change à chaque version).
+- La touche reste enfoncée tant que le doigt est dessus, donc les actions « hold » de Companion fonctionnent.
+- Les feedbacks s'affichent en direct.
+- Quand Companion change de page, la carte suit.
 
-### Touches individuelles
+Pour une tablette dédiée, mets la carte seule dans une vue de type **Panneau**.
 
-Pour mélanger des touches avec d'autres cartes HA, la carte native `picture-entity` suffit :
+Si la carte n'apparaît pas après une mise à jour, vide le cache du navigateur ou de l'app.
+
+## Entités et service
+
+Pour chaque touche, l'intégration crée :
+
+- `image.<surface>_touche_<ligne>_<colonne>` : le rendu de la touche, mis à jour en direct. Attributs : `row`, `column`, `location` (page/ligne/colonne actuelle dans Companion), `text`, `color`, `pressed`…
+- `button.<surface>_touche_<ligne>_<colonne>` : un appui court.
+
+Service `companion_satellite.press` :
 
 ```yaml
-type: picture-entity
-entity: image.companion_satellite_10_0_0_5_lumiere_salle
-show_name: false
-show_state: false
-tap_action:
-  action: perform-action
-  perform_action: button.press
-  target:
-    entity_id: button.companion_satellite_10_0_0_5_lumiere_salle
+action: companion_satellite.press
+data:
+  surface: Salon     # facultatif s'il n'y a qu'une surface
+  row: 0
+  column: 2
+  # pressed: true    # true = enfoncer, false = relâcher ; absent = appui court
 ```
 
-## Limites
+## Mise à jour depuis la 0.2
 
-- Les touches de navigation (`PAGEUP`/`PAGEDOWN`) ne changent pas la page affichée : la carte montre toujours la page configurée. Pour plusieurs pages, mets plusieurs cartes ou plusieurs vues.
-- Une page entière crée 2 entités par touche (64 pour une page 4×8).
-- Un emplacement vide renvoie une touche noire (comportement de Companion).
+Les anciennes entrées configurées par emplacement sont converties automatiquement en surface 4×8 nommée « Home Assistant », et leurs anciennes entités sont supprimées. Il reste à choisir la page de la surface dans Companion.

@@ -1,12 +1,24 @@
 press:
   fields:
-    location:
-      required: true
-      example: "56/0/1"
-      selector:
-        text:
-    host:
+    surface:
       required: false
-      example: "10.0.0.5"
       selector:
         text:
+    row:
+      required: true
+      selector:
+        number:
+          min: 0
+          max: 15
+          mode: box
+    column:
+      required: true
+      selector:
+        number:
+          min: 0
+          max: 15
+          mode: box
+    pressed:
+      required: false
+      selector:
+        boolean:

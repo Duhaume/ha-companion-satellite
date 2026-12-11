@@ -1,8 +1,13 @@
-"""Client asyncio pour l'API Satellite de Bitfocus Companion (abonnements de boutons).
+"""Client asyncio : Home Assistant se déclare comme une surface Satellite dans Companion.
 
 Aucune dépendance Home Assistant ici : le client est testable seul.
 Protocole : https://companion.free/for-developers/Satellite-API
-Abonnements (ADD-SUB / SUB-STATE / SUB-PRESS) : API >= 1.10 (Companion >= 4.3).
+
+HA s'enregistre avec ADD-DEVICE comme un Stream Deck virtuel de N lignes × M colonnes.
+Il apparaît dans l'onglet Surfaces de Companion, suit le système de pages
+(page choisie dans Companion, touches page +/- fonctionnelles) et reçoit
+le rendu de chaque touche via KEY-STATE. Les appuis remontent par KEY-PRESS.
+Fonctionne avec toutes les versions de l'API Satellite (Companion 2.2+).
 """
 
 from __future__ import annotations
@@ -18,10 +23,9 @@ from datetime import datetime, timezone
 
 _LOGGER = logging.getLogger(__name__)
 
-MIN_API = (1, 10, 0)
 PING_INTERVAL = 2.0
 READ_TIMEOUT = 15.0
-STREAM_LIMIT = 4 * 1024 * 1024  # les lignes KEY/SUB-STATE contiennent un bitmap base64
+STREAM_LIMIT = 8 * 1024 * 1024  # une ligne KEY-STATE contient un bitmap base64
 
 _ARG_RE = re.compile(r'([A-Za-z_]+)=("(?:[^"\\]|\\.)*"|\S*)')
 
@@ -53,31 +57,44 @@ def _bool(value: str | None) -> bool:
     return (value or "").lower() in ("1", "true")
 
 
+def _quote(value: str) -> str:
+    return '"' + value.replace("\\", "\\\\").replace('"', '\\"') + '"'
+
+
 @dataclass
 class KeyState:
-    """Dernier état connu d'un bouton Companion."""
+    """Dernier état connu d'une touche de la surface."""
 
     bitmap: bytes | None = None
-    bitmap_format: str = "png"  # "png" ou "rgb"
+    bitmap_format: str = "rgb"  # "png" ou "rgb"
     color: str | None = None
     text_color: str | None = None
     text: str | None = None
-    font_size: str | None = None
     pressed: bool = False
+    location: str | None = None  # page/ligne/colonne côté Companion (API >= 1.10)
+    key_type: str | None = None  # BUTTON, PAGEUP, PAGEDOWN, PAGENUM
     updated: datetime | None = None
     _png_cache: bytes | None = field(default=None, repr=False)
 
+    def clear(self) -> None:
+        self.bitmap = None
+        self.color = self.text_color = self.text = self.location = self.key_type = None
+        self.pressed = False
+        self._png_cache = None
+        self.updated = datetime.now(timezone.utc)
+
     def png(self) -> bytes | None:
-        """Renvoie le bitmap en PNG (conversion depuis RGB brut si besoin)."""
-        if self.bitmap is None:
-            return None
-        if self.bitmap_format == "png":
+        """Renvoie le rendu en PNG (touche noire si rien reçu)."""
+        if self.bitmap is not None and self.bitmap_format == "png":
             return self.bitmap
         if self._png_cache is None:
-            from PIL import Image  # import tardif : seulement en repli RGB
+            from PIL import Image
 
-            side = int(round((len(self.bitmap) / 3) ** 0.5))
-            img = Image.frombytes("RGB", (side, side), self.bitmap[: side * side * 3])
+            if self.bitmap:
+                side = int(round((len(self.bitmap) / 3) ** 0.5))
+                img = Image.frombytes("RGB", (side, side), self.bitmap[: side * side * 3])
+            else:
+                img = Image.new("RGB", (72, 72), (0, 0, 0))
             buf = io.BytesIO()
             img.save(buf, format="PNG")
             self._png_cache = buf.getvalue()
@@ -85,25 +102,31 @@ class KeyState:
 
 
 class SatelliteClient:
-    """Connexion persistante à Companion, avec reconnexion automatique."""
+    """Surface Satellite persistante, avec reconnexion automatique."""
 
     def __init__(
         self,
         host: str,
         port: int,
-        locations: list[str],
+        device_id: str,
+        product_name: str,
+        rows: int,
+        columns: int,
         bitmap_size: int,
-        on_state: Callable[[str], None],
+        on_state: Callable[[int], None],
         on_connection: Callable[[bool], None],
     ) -> None:
         self.host = host
         self.port = port
-        self.locations = list(locations)
+        self.device_id = device_id
+        self.product_name = product_name
+        self.rows = rows
+        self.columns = columns
         self.bitmap_size = bitmap_size
         self._on_state = on_state
         self._on_connection = on_connection
 
-        self.states: dict[str, KeyState] = {loc: KeyState() for loc in self.locations}
+        self.states: dict[int, KeyState] = {k: KeyState() for k in range(rows * columns)}
         self.connected = False
         self.companion_version: str | None = None
         self.api_version: tuple[int, ...] = (0,)
@@ -112,7 +135,12 @@ class SatelliteClient:
         self._writer: asyncio.StreamWriter | None = None
         self._task: asyncio.Task | None = None
         self._stopping = False
+        self._device_sent = False
         self._write_lock = asyncio.Lock()
+
+    @property
+    def key_count(self) -> int:
+        return self.rows * self.columns
 
     # --- cycle de vie -----------------------------------------------------
 
@@ -124,6 +152,7 @@ class SatelliteClient:
         self._stopping = True
         if self._writer is not None:
             try:
+                await self._send(f"REMOVE-DEVICE DEVICEID={self.device_id}")
                 await self._send("QUIT")
             except Exception:  # noqa: BLE001
                 pass
@@ -143,15 +172,18 @@ class SatelliteClient:
                     asyncio.open_connection(self.host, self.port, limit=STREAM_LIMIT), 10
                 )
                 self._writer = writer
-                backoff = 1.0
+                self._device_sent = False
                 await self._session(reader)
             except asyncio.CancelledError:
                 raise
             except (OSError, asyncio.TimeoutError, ConnectionError, ValueError) as err:
-                if self.last_error != str(err):
-                    _LOGGER.warning("Companion %s:%s : %s", self.host, self.port, err)
-                self.last_error = str(err)
+                msg = str(err) or type(err).__name__
+                if self.last_error != msg:
+                    _LOGGER.warning("Companion %s:%s : %s", self.host, self.port, msg)
+                self.last_error = msg
             finally:
+                if self.connected:
+                    backoff = 1.0
                 self._set_connected(False)
                 await self._close()
             if self._stopping:
@@ -188,7 +220,7 @@ class SatelliteClient:
 
     async def _send(self, line: str) -> None:
         if self._writer is None:
-            raise ConnectionError("non connecté")
+            raise ConnectionError("non connecté à Companion")
         async with self._write_lock:
             self._writer.write((line + "\n").encode())
             await self._writer.drain()
@@ -210,54 +242,88 @@ class SatelliteClient:
         elif cmd == "BEGIN":
             self.companion_version = args.get("COMPANIONVERSION")
             self.api_version = parse_version(args.get("APIVERSION"))
-            if self.api_version < MIN_API:
-                raise ValueError(
-                    f"API Satellite {args.get('APIVERSION')} trop ancienne : "
-                    "les abonnements demandent Companion >= 4.3 (API >= 1.10)"
-                )
+            _LOGGER.debug("BEGIN Companion %s API %s", self.companion_version, args.get("APIVERSION"))
+            if self.api_version < (1, 10, 0):
+                # Pas de CAPS avant l'API 1.10 : on s'enregistre tout de suite.
+                await self._add_device({})
         elif cmd == "CAPS":
-            if not _bool(args.get("SUBSCRIPTIONS")):
-                raise ValueError("Companion n'annonce pas SUBSCRIPTIONS dans CAPS")
-            formats = (args.get("BITMAP_FORMATS") or "rgb").split(",")
-            fmt = "png" if "png" in formats else "rgb"
-            for loc in self.locations:
-                self.states[loc].bitmap_format = fmt
-                parts = [
-                    "ADD-SUB",
-                    f"SUBID={loc}",
-                    f"LOCATION={loc}",
-                    f"BITMAP={self.bitmap_size}",
-                    "COLORS=hex",
-                    "TEXT=true",
-                    "TEXT_STYLE=true",
-                ]
-                if fmt == "png":
-                    parts.append("BITMAP_FORMAT=png")
-                await self._send(" ".join(parts))
-            self.last_error = None
-            self._set_connected(True)
-            _LOGGER.info(
-                "Connecté à Companion %s (API %s), %d boutons suivis, format %s",
-                self.companion_version,
-                ".".join(map(str, self.api_version)),
-                len(self.locations),
-                fmt,
-            )
-        elif cmd == "SUB-STATE":
-            self._apply_state(args)
+            await self._add_device(args)
+        elif cmd == "ADD-DEVICE":
+            if "OK" in words:
+                self.last_error = None
+                self._set_connected(True)
+                _LOGGER.info(
+                    "Surface « %s » (%s, %d×%d) enregistrée dans Companion %s",
+                    self.product_name, self.device_id, self.rows, self.columns,
+                    self.companion_version,
+                )
+            else:
+                raise ValueError(f"Companion refuse la surface : {args.get('MESSAGE', line)}")
+        elif cmd == "KEY-STATE":
+            if args.get("DEVICEID", self.device_id) == self.device_id:
+                self._apply_state(args)
+        elif cmd == "KEYS-CLEAR":
+            for key, state in self.states.items():
+                state.clear()
+                self._on_state(key)
+        elif cmd in ("BRIGHTNESS", "LOCKED-STATE", "VARIABLE-VALUE", "DEVICE-CONFIG",
+                     "KEY-PRESS", "REMOVE-DEVICE", "BITMAP-EVICT"):
+            pass
         elif "ERROR" in words:
             _LOGGER.warning("Companion a répondu : %s", line[:300])
 
+    async def _add_device(self, caps: dict[str, str]) -> None:
+        if self._device_sent:
+            return
+        self._device_sent = True
+        api = self.api_version
+        formats = (caps.get("BITMAP_FORMATS") or "rgb").split(",")
+        fmt = "png" if "png" in formats else "rgb"
+        size = self.bitmap_size if api >= (1, 5, 0) else 72
+        parts = [
+            "ADD-DEVICE",
+            f"DEVICEID={self.device_id}",
+            f"PRODUCT_NAME={_quote(self.product_name)}",
+            f"KEYS_TOTAL={self.key_count}",
+            f"KEYS_PER_ROW={self.columns}",
+            "BITMAPS=" + (str(size) if api >= (1, 5, 0) else "true"),
+            "COLORS=" + ("hex" if api >= (1, 10, 0) else "true"),
+            "TEXT=true",
+        ]
+        if api >= (1, 10, 0):
+            parts.append(f"SERIAL={_quote('ha:' + self.device_id)}")
+        if api >= (1, 7, 0):
+            parts.append("BRIGHTNESS=false")
+        if fmt == "png":
+            parts.append("BITMAP_FORMAT=png")
+        for state in self.states.values():
+            state.bitmap_format = fmt
+        await self._send(" ".join(parts))
+
+    def _key_index(self, raw: str | None) -> int | None:
+        if raw is None:
+            return None
+        if "/" in raw:  # forme « ligne/colonne »
+            try:
+                row, col = (int(p) for p in raw.split("/", 1))
+            except ValueError:
+                return None
+            return row * self.columns + col
+        try:
+            return int(raw)
+        except ValueError:
+            return None
+
     def _apply_state(self, args: dict[str, str]) -> None:
-        loc = args.get("SUBID")
-        state = self.states.get(loc or "")
+        key = self._key_index(args.get("KEY") or args.get("CONTROLID"))
+        state = self.states.get(key) if key is not None else None
         if state is None:
             return
         bitmap = args.get("BITMAP")
         if bitmap:
             if bitmap.startswith("data:"):
-                state.bitmap_format = "png" if "image/png" in bitmap[:30] else state.bitmap_format
-                bitmap = bitmap.split(",", 1)[1]
+                head, bitmap = bitmap.split(",", 1)
+                state.bitmap_format = "png" if "image/png" in head else "rgb"
             state.bitmap = base64.b64decode(bitmap)
             state._png_cache = None
         if "COLOR" in args:
@@ -269,23 +335,29 @@ class SatelliteClient:
                 state.text = base64.b64decode(args["TEXT"]).decode("utf-8", errors="replace")
             except ValueError:
                 state.text = args["TEXT"]
-        if "FONT_SIZE" in args:
-            state.font_size = args["FONT_SIZE"]
         if "PRESSED" in args:
             state.pressed = _bool(args["PRESSED"])
+        if "LOCATION" in args:
+            state.location = args["LOCATION"]
+        if "TYPE" in args:
+            state.key_type = args["TYPE"]
         state.updated = datetime.now(timezone.utc)
-        self._on_state(loc)
+        self._on_state(key)
 
     # --- actions ----------------------------------------------------------
 
-    async def press(self, location: str, hold: float = 0.05) -> None:
-        """Appui court : down puis up, comme une touche physique."""
-        await self._send(f"SUB-PRESS SUBID={location} PRESSED=true")
-        await asyncio.sleep(hold)
-        await self._send(f"SUB-PRESS SUBID={location} PRESSED=false")
+    async def set_pressed(self, key: int, pressed: bool) -> None:
+        if key not in self.states:
+            raise ValueError(f"touche {key} hors de la surface")
+        await self._send(
+            f"KEY-PRESS DEVICEID={self.device_id} KEY={key} PRESSED={'true' if pressed else 'false'}"
+        )
 
-    async def set_pressed(self, location: str, pressed: bool) -> None:
-        await self._send(f"SUB-PRESS SUBID={location} PRESSED={'true' if pressed else 'false'}")
+    async def press(self, key: int, hold: float = 0.05) -> None:
+        """Appui court : down puis up, comme une touche physique."""
+        await self.set_pressed(key, True)
+        await asyncio.sleep(hold)
+        await self.set_pressed(key, False)
 
 
 async def probe(host: str, port: int, timeout: float = 5.0) -> tuple[str | None, str | None]:
