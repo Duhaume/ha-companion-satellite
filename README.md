@@ -38,6 +38,8 @@ title: Régie          # facultatif
 # surface: Salon      # si plusieurs surfaces
 # gap: 8              # espace entre touches (px)
 # radius: 12          # arrondi des touches (px)
+# border_color: "#bbb" # contour clair des touches ("none" pour l'enlever)
+# border_width: 2     # épaisseur du contour (px)
 ```
 
 La carte se comporte comme un Stream Deck :

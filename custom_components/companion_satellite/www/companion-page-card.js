@@ -6,16 +6,18 @@
  * surface: Salon      # facultatif : nom ou DEVICEID de la surface (sinon la première)
  * gap: 8              # espace entre touches (px)
  * radius: 12          # arrondi des touches (px)
+ * border_color: "#bbb"  # couleur du contour des touches ("none" pour l'enlever)
+ * border_width: 2      # épaisseur du contour (px)
  * title: Régie        # facultatif
  *
  * Appui = touche enfoncée tant que le doigt reste dessus (les actions « hold »
  * de Companion fonctionnent), comme sur un vrai Stream Deck.
  */
-const VERSION = "0.3.0";
+const VERSION = "0.3.1";
 
 class CompanionPageCard extends HTMLElement {
   setConfig(config) {
-    this._config = { gap: 8, radius: 12, ...(config || {}) };
+    this._config = { gap: 8, radius: 12, border_color: "#bbb", border_width: 2, ...(config || {}) };
     this._layoutKey = null;
     this._cells = new Map();
     if (!this.shadowRoot) this.attachShadow({ mode: "open" });
@@ -25,6 +27,9 @@ class CompanionPageCard extends HTMLElement {
 
   _renderShell() {
     const c = this._config;
+    const border = c.border_color === "none" || Number(c.border_width) === 0
+      ? "none"
+      : `${Number(c.border_width) || 2}px solid ${c.border_color}`;
     this.shadowRoot.innerHTML = `
       <style>
         ha-card { background: #000; padding: ${c.gap}px; overflow: hidden; }
@@ -35,8 +40,9 @@ class CompanionPageCard extends HTMLElement {
         .grid { display: grid; gap: ${c.gap}px; }
         .key {
           position: relative; aspect-ratio: 1 / 1; border-radius: ${c.radius}px;
+          box-sizing: border-box; border: ${border};
           background: #0a0a0a; overflow: hidden; cursor: pointer; user-select: none;
-          box-shadow: inset 0 0 0 2px #1c1c1c, 0 2px 4px rgba(0,0,0,.7);
+          box-shadow: 0 2px 4px rgba(0,0,0,.7);
           -webkit-tap-highlight-color: transparent; touch-action: none;
           transition: transform 60ms ease, filter 60ms ease;
         }
