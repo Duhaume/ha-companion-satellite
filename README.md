@@ -26,6 +26,8 @@ Cette intégration est séparée de l'intégration `companion` (HTTP).
 | Lignes / Colonnes | Taille du Stream Deck virtuel (4×8 = XL, 3×5 = MK.2) |
 | Taille des images | Résolution du rendu en px (144 par défaut, pour un affichage net sur tablette) |
 
+Pour changer l'IP ou le port de Companion : *Paramètres → Appareils et services → Companion Satellite → ⋮ → Reconfigurer*. La surface garde son identifiant, donc Companion la retrouve avec sa page.
+
 Pour avoir plusieurs dashboards sur des pages différentes en même temps, ajoute l'intégration plusieurs fois : une surface par écran.
 
 ## Dashboard

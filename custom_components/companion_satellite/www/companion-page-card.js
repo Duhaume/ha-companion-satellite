@@ -13,7 +13,7 @@
  * Appui = touche enfoncée tant que le doigt reste dessus (les actions « hold »
  * de Companion fonctionnent), comme sur un vrai Stream Deck.
  */
-const VERSION = "0.3.1";
+const VERSION = "0.3.2";
 
 class CompanionPageCard extends HTMLElement {
   setConfig(config) {

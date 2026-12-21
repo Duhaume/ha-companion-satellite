@@ -12,6 +12,14 @@
           "columns": "Colonnes",
           "bitmap_size": "Taille des images"
         }
+      },
+      "reconfigure": {
+        "title": "Serveur Companion",
+        "description": "Nouvelle adresse du serveur Companion. La surface garde son identifiant : Companion la retrouve avec sa page.",
+        "data": {
+          "host": "Hôte Companion",
+          "port": "Port Satellite (TCP)"
+        }
       }
     },
     "error": {
@@ -20,7 +28,8 @@
       "legacy_size": "Cette version de Companion limite les surfaces à 32 touches et 8 colonnes"
     },
     "abort": {
-      "already_configured": "Cette surface est déjà configurée"
+      "already_configured": "Cette surface est déjà configurée",
+      "reconfigure_successful": "Serveur Companion mis à jour"
     }
   },
   "options": {
